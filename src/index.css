@@ -584,3 +584,30 @@ body {
     order: 3;
   }
 }
+
+
+/* ZARA portrait lock: no blink, bobbing, scaling, swaying, drifting or pulsing.
+   Hair wisps are drawn on the canvas independently and remain animated. */
+[data-testid="holographic-avatar"][data-motion="hair-only"],
+[data-testid="holographic-avatar"][data-motion="hair-only"]::before,
+[data-testid="holographic-avatar"][data-motion="hair-only"] canvas {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-testid="holographic-avatar"][data-motion="hair-only"] {
+  transform: none !important;
+  scale: 1 !important;
+}
+
+[data-testid="holographic-avatar"][data-motion="hair-only"]::before {
+  transform: none !important;
+  scale: 1 !important;
+  opacity: 0.62;
+}
+
+[data-testid="holographic-avatar"][data-motion="hair-only"] canvas {
+  transform: none !important;
+  scale: 1 !important;
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--avatar-glow-color) 28%, transparent));
+}
