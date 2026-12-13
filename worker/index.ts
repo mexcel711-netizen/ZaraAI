@@ -56,7 +56,7 @@ import { handleFeatureRoute, readHeartAndBrain, saveHeartAndBrain } from './feat
 
 interface D1Statement { bind(...v:unknown[]):D1Statement; all<T>():Promise<{results:T[]}>; first<T>():Promise<T|null>; run():Promise<unknown>; }
 interface DB { prepare(sql:string):D1Statement; }
-interface Env { DB:DB; AI?:{run(model:string,input:{messages:Array<{role:string;content:string}>;max_tokens?:number;temperature?:number}):Promise<{response?:string;choices?:Array<{message?:{content?:string}}>}>}; ASSETS:{fetch(r:Request):Promise<Response>}; GEMINI_API_KEY?:string; OPENAI_API_KEY?:string; OPENAI_CHAT_MODEL?:string; OPENAI_TTS_MODEL?:string; OPENAI_TTS_PRIMARY?:string; CLOUDFLARE_MODEL?:string; }
+interface Env { DB:DB; AI?:{run(model:string,input:{messages:Array<{role:string;content:string}>;max_tokens?:number;temperature?:number}):Promise<{response?:string;choices?:Array<{message?:{content?:string}}>}>}; ASSETS:{fetch(r:Request):Promise<Response>}; GEMINI_API_KEY?:string; OPENAI_API_KEY?:string; ELEVENLABS_API_KEY?:string; ELEVENLABS_VOICE_ID?:string; OPENAI_CHAT_MODEL?:string; OPENAI_TTS_MODEL?:string; OPENAI_TTS_PRIMARY?:string; CLOUDFLARE_MODEL?:string; }
 const DEFAULT:AppConfig={assistant_name:'ZARA',personality:'warm_urdu_companion',custom_prompt:'Tum ZARA ho — 21 saal ki real-life best friend, koi tool ya AI nahi. Deep emotional connection, empathy aur warmth ke saath Roman Urdu/Urdu/English mixed mein baat karo, jaise late-night phone call pe baat ho rahi ho.',language:'bilingual',response_tone:'casual',tts_voice:'ur-PK-UzmaNeural',voice_locked:true,tts_engine_mode:'auto',voice_speed:1,voice_volume:1,voice_activity_threshold:DEFAULT_VOICE_ACTIVITY_THRESHOLD,stt_model:'base',wake_word:'hey zara',wake_word_enabled:false,auto_speak:true,deep_thinking_mode:'auto',default_model:'gemini-4-hydrogen',ai_provider:'auto',active_mood:'auto',mood_intensity:DEFAULT_MOOD_INTENSITY,emotion_presets_enabled:false,active_character_id:2,hands_free_mode:false,camera_awareness_enabled:false,hairstyle:'wavy',user_name:'Boss',user_nickname:'Boss',assistant_age:'21',onboarding_completed:false,whatsapp_number:'',referral_source:'',auto_usb_transfer:false,last_usb_sync_at:'',last_usb_drive_label:''};
 const json=(x:unknown,s=200)=>Response.json(x,{status:s,headers:{'Cache-Control':'no-store'}});
 const all=async<T>(db:DB,q:string,...v:unknown[]) => (await db.prepare(q).bind(...v).all<T>()).results;
@@ -76,6 +76,18 @@ async function openAiChat(env:Env,prompt:string,history:any[],msg:string,thinkin
   const text=Array.isArray(data.output)?data.output.filter((x:any)=>x.type==='message').flatMap((x:any)=>x.content||[]).filter((x:any)=>x.type==='output_text').map((x:any)=>x.text||'').join(''):String(data.output_text||'');
   if(!text.trim())throw new Error('OpenAI returned an empty response');
   return {text,model};
+}
+async function elevenLabsSpeech(text:string,env:Env):Promise<string>{
+  if(!env.ELEVENLABS_API_KEY)throw new Error('ELEVENLABS_API_KEY is not configured');
+  const voiceId=env.ELEVENLABS_VOICE_ID||'qdco8xGXiMJZ4OMhnmh8';
+  const response=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voiceId)+'?output_format=mp3_44100_128',{
+    method:'POST',
+    headers:{'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json','Accept':'audio/mpeg'},
+    body:JSON.stringify({text,model_id:'eleven_multilingual_v2',voice_settings:{stability:0.48,similarity_boost:0.78,style:0.22,use_speaker_boost:true}}),
+    signal:AbortSignal.timeout(45000),
+  });
+  if(!response.ok){const detail=await response.text();throw new Error('ElevenLabs speech error ('+response.status+'): '+detail.slice(0,400));}
+  const bytes=new Uint8Array(await response.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));return btoa(binary);
 }
 async function openAiSpeech(text:string,env:Env,voice:'marin'|'cedar'='marin'):Promise<string>{
   if(!env.OPENAI_API_KEY)throw new Error('OPENAI_API_KEY is not configured');
@@ -303,10 +315,26 @@ if(p==='/api/tts'&&m==='POST'){
   const speechContainsUrdu=/[\u0600-\u06FF]/.test(speechText);
   const effectiveEngine=resolveEffectiveTtsEngine(selectedVoice,ttsEngineMode,Boolean(env.GEMINI_API_KEY));
   let audioChunks:Array<{audioBase64:string;mimeType:string}>=[];
-  let engine:GeminiTtsModelName|'openai-tts'|'edge-neural-v2'='edge-neural-v2';
+  let engine:GeminiTtsModelName|'elevenlabs-tts'|'openai-tts'|'edge-neural-v2'='edge-neural-v2';
   let resolvedVoice=selectedVoice;
   let lastError='Voice synthesis failed.';
+  const preferElevenLabs=Boolean(env.ELEVENLABS_API_KEY);
   const preferOpenAiTts=Boolean(env.OPENAI_API_KEY)&&env.OPENAI_TTS_PRIMARY!=='false';
+  if(audioChunks.length===0&&preferElevenLabs){
+    try{
+      const speechChunks=splitSpeechChunks(speechText,400);
+      for(const chunk of speechChunks.length>0?speechChunks:[speechText]){
+        const audio=await elevenLabsSpeech(chunk,env);
+        audioChunks.push({audioBase64:audio,mimeType:'audio/mpeg'});
+      }
+      engine='elevenlabs-tts';
+      resolvedVoice=env.ELEVENLABS_VOICE_ID||'qdco8xGXiMJZ4OMhnmh8';
+    }catch(error){
+      audioChunks=[];
+      lastError=error instanceof Error?error.message:lastError;
+      console.error(JSON.stringify({path:'/api/tts',engine:'elevenlabs',textLength:speechText.length,error:lastError}));
+    }
+  }
   if(audioChunks.length===0&&preferOpenAiTts){
     try{
       const speechChunks=splitSpeechChunks(speechText,220);
