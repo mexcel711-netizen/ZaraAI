@@ -527,8 +527,7 @@ export function HolographicAvatar({
         ctx.fill();
       }
 
-      const beatHz = Math.max(0.8, Math.min(2.2, ((heartBpmRef.current || 74) / 60) * Math.sqrt(curSpeed)));
-      // No breathing/pulsing scale: keep the avatar at one fixed size.
+      // No heartbeat breathing/pulsing scale: keep the avatar at one fixed size.
       const beatBreath = 0;
       const auraRadius = ringRadius * (0.91 + beatBreath * 0.03);
       const aura = ctx.createRadialGradient(cx, cy - 6, width * 0.06, cx, cy, auraRadius);
