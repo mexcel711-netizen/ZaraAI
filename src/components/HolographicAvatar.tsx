@@ -409,10 +409,12 @@ export function HolographicAvatar({
         containerRef.current.dataset.hairWind = windLabel;
       }
 
+      // ZARA's portrait keeps its eyes open: automatic blink animation is intentionally disabled.
+      // Hair movement and speaking/lip-sync animation remain active independently.
       blinkState = stepBlinkScheduler(blinkState, now, {
         moodIntensity: moodIntensityRef.current,
         emotion: curEmotion,
-        prefersReducedMotion,
+        prefersReducedMotion: true,
       });
       if (containerRef.current) {
         if (blinkState.phase !== lastBlinkPhaseAttr) {
