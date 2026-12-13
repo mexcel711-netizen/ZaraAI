@@ -136,9 +136,8 @@ export function HolographicAvatar({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The portrait itself is intentionally static. Only the independently drawn hair wisps animate.
+    const prefersReducedMotion = false;
 
     // Preload all 3 hairstyle portraits into feathered offscreen canvases for instant switching
     const offscreenCache: Partial<Record<HairstyleOption, HTMLCanvasElement>> = {};
@@ -322,7 +321,7 @@ export function HolographicAvatar({
         drawX,
         drawY,
         drawSize,
-        intensity: prefersReducedMotion ? 0.35 : 1,
+        intensity: 0.72,
       });
 
       ctx.lineCap = 'round';
@@ -435,10 +434,9 @@ export function HolographicAvatar({
             : curState === 'listening'
               ? 0.028
               : 0.018) * curSpeed;
-      if (!prefersReducedMotion) {
-        phase += waveSpeed;
-        windPhase += 0.026 * curSpeed;
-      }
+      if (!prefersReducedMotion) phase += waveSpeed;
+      // Keep the hair's subtle breeze animation even though face/body motion is disabled.
+      windPhase += 0.018 * curSpeed;
 
       if (waveContainerRef.current) {
         const waveState = computeVoiceWaveBars({
@@ -529,10 +527,8 @@ export function HolographicAvatar({
         ctx.fill();
       }
 
-      const beatHz = Math.max(0.8, Math.min(2.2, ((heartBpmRef.current || 74) / 60) * Math.sqrt(curSpeed)));
-      const beatBreath = prefersReducedMotion
-        ? 0
-        : Math.pow(0.5 + 0.5 * Math.sin((now / 1000) * Math.PI * 2 * beatHz), 2);
+      // No heartbeat breathing/pulsing scale: keep the avatar at one fixed size.
+      const beatBreath = 0;
       const auraRadius = ringRadius * (0.91 + beatBreath * 0.03);
       const aura = ctx.createRadialGradient(cx, cy - 6, width * 0.06, cx, cy, auraRadius);
       aura.addColorStop(0, palette.glow);
@@ -646,6 +642,7 @@ export function HolographicAvatar({
       style={avatarStyle}
       className="relative flex w-full flex-col items-center justify-center"
       data-testid="holographic-avatar"
+      data-motion="hair-only"
       data-state={state}
       data-focus={activeFocus ? 'active' : 'off'}
       data-emotion={emotion}
